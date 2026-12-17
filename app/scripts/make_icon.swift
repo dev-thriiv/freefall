@@ -1,5 +1,5 @@
 #!/usr/bin/env swift
-// Generate Freefall's macOS AppIcon.icns from the brand Drop geometry.
+// Generate Freefall's macOS AppIcon.icns: the navy pointer on a sky blue tile.
 // Usage: swift app/scripts/make_icon.swift [output.icns]
 import AppKit
 import CoreGraphics
@@ -51,9 +51,9 @@ func drawIcon(size px: Int) -> NSBitmapImageRep {
 
     // Subtle outer elevation shadow.
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.018), blur: s * 0.032, color: color(0x000000, alpha: 0.32))
+    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.018), blur: s * 0.032, color: color(0x000000, alpha: 0.28))
     ctx.addPath(squircle)
-    ctx.setFillColor(color(0x0E1222))
+    ctx.setFillColor(color(0x1A6FE0))
     ctx.fillPath()
     ctx.restoreGState()
 
@@ -62,11 +62,11 @@ func drawIcon(size px: Int) -> NSBitmapImageRep {
     ctx.addPath(squircle)
     ctx.clip()
 
-    // Stratos midnight gradient background.
+    // Sky gradient background: bright at the top left, deeper blue below.
     let bgGrad = CGGradient(
         colorsSpace: cs,
-        colors: [color(0x1C233B), color(0x12172A), color(0x0B0E1A)] as CFArray,
-        locations: [0.0, 0.55, 1.0]
+        colors: [color(0x8FDCFF), color(0x4AA3FF), color(0x1A6FE0)] as CFArray,
+        locations: [0.0, 0.5, 1.0]
     )!
     ctx.drawLinearGradient(
         bgGrad,
@@ -75,89 +75,61 @@ func drawIcon(size px: Int) -> NSBitmapImageRep {
         options: []
     )
 
-    // Soft warm canopy ambient glow behind the Drop.
+    // Soft white light behind the pointer.
     let glowGrad = CGGradient(
         colorsSpace: cs,
-        colors: [color(0xFF6233, alpha: 0.34), color(0xFF6233, alpha: 0.10), color(0xFF6233, alpha: 0.0)] as CFArray,
+        colors: [color(0xFFFFFF, alpha: 0.30), color(0xFFFFFF, alpha: 0.08), color(0xFFFFFF, alpha: 0.0)] as CFArray,
         locations: [0.0, 0.45, 1.0]
     )!
-    let glowCenter = CGPoint(x: box.midX + box.width * 0.04, y: box.midY + box.height * 0.06)
-    ctx.drawRadialGradient(
-        glowGrad,
-        startCenter: glowCenter,
-        startRadius: 0,
-        endCenter: glowCenter,
-        endRadius: box.width * 0.58,
-        options: []
-    )
+    let glowCenter = CGPoint(x: box.midX, y: box.midY)
+    ctx.drawRadialGradient(glowGrad, startCenter: glowCenter, startRadius: 0,
+                           endCenter: glowCenter, endRadius: box.width * 0.55, options: [])
 
     // Subtle crisp glass inner rim.
     ctx.addPath(squircle)
-    ctx.setStrokeColor(color(0xFFFFFF, alpha: 0.14))
+    ctx.setStrokeColor(color(0xFFFFFF, alpha: 0.22))
     ctx.setLineWidth(max(1.0, s * 0.008))
     ctx.strokePath()
 
-    // Official Freefall DropShape geometry (28x28 box: tip (3,3), tangent (18.43,7.34), circle (16,16) r=9).
-    let dropBoxSize = box.width * 0.72
-    let dropOrigin = CGPoint(
-        x: box.midX - dropBoxSize * 0.50,
-        y: box.midY - dropBoxSize * 0.50
-    )
-    let k = dropBoxSize / 28.0
+    // The pointer: DropShape geometry (28x28 box, corners (3,3), (23,11.5), (11.5,23)),
+    // centred on its own centroid.
+    let markSize = box.width * 0.78
+    let k = markSize / 28.0
+    let centroid = CGPoint(x: (3 + 23 + 11.5) / 3, y: (3 + 11.5 + 23) / 3)
+    let origin = CGPoint(x: box.midX - centroid.x * k, y: box.midY - centroid.y * k)
     func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-        CGPoint(x: dropOrigin.x + x * k, y: dropOrigin.y + y * k)
+        CGPoint(x: origin.x + x * k, y: origin.y + y * k)
     }
+    let corners = [pt(3, 3), pt(23, 11.5), pt(11.5, 23)]
+    let rounding: [CGFloat] = [1.2, 3.2, 3.2]
+    let arrow = CGMutablePath()
+    arrow.move(to: CGPoint(x: (corners[0].x + corners[2].x) / 2, y: (corners[0].y + corners[2].y) / 2))
+    for i in 0..<3 {
+        arrow.addArc(tangent1End: corners[i], tangent2End: corners[(i + 1) % 3], radius: rounding[i] * k)
+    }
+    arrow.closeSubpath()
 
-    let dropPath = CGMutablePath()
-    dropPath.move(to: pt(3, 3))
-    dropPath.addLine(to: pt(18.43, 7.34))
-    let c = pt(16, 16)
-    let a0 = atan2(7.34 - 16.0, 18.43 - 16.0)
-    let a1 = atan2(18.43 - 16.0, 7.34 - 16.0)
-    dropPath.addArc(center: c, radius: 9.0 * k, startAngle: a0, endAngle: a1, clockwise: false)
-    dropPath.closeSubpath()
-
-    // Drop shadow under the Drop mark.
+    // White rim with a soft navy shadow, like the system cursor.
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.02), blur: s * 0.045, color: color(0xFF4514, alpha: 0.42))
-    ctx.addPath(dropPath)
-    ctx.setFillColor(color(0xFF6233))
-    ctx.fillPath()
-    ctx.restoreGState()
-
-    // Canopy gradient fill on the Drop.
-    ctx.saveGState()
-    ctx.addPath(dropPath)
-    ctx.clip()
-    let dropGrad = CGGradient(
-        colorsSpace: cs,
-        colors: [color(0xFF9666), color(0xFF6233), color(0xDF4216)] as CFArray,
-        locations: [0.0, 0.52, 1.0]
-    )!
-    ctx.drawLinearGradient(
-        dropGrad,
-        start: pt(3, 3),
-        end: pt(23, 24),
-        options: []
-    )
-
-    // Signature tilted specular highlight pill (matching assets/freefall-logo-light.png).
-    ctx.saveGState()
-    let specCenter = pt(13.6, 13.8)
-    ctx.translateBy(x: specCenter.x, y: specCenter.y)
-    ctx.rotate(by: -CGFloat.pi / 4.0)
-    let specRect = CGRect(x: -4.2 * k, y: -2.4 * k, width: 8.4 * k, height: 4.8 * k)
-    ctx.setFillColor(color(0xFFFFFF, alpha: 0.34))
-    ctx.fillEllipse(in: specRect)
-    ctx.restoreGState()
-
-    ctx.restoreGState()  // unclip drop
-
-    // Subtle crisp edge around the Drop for legibility at 16px/32px.
-    ctx.addPath(dropPath)
-    ctx.setStrokeColor(color(0xFFFFFF, alpha: 0.25))
-    ctx.setLineWidth(max(0.75, s * 0.005))
+    ctx.setShadow(offset: CGSize(width: 0, height: s * 0.012), blur: s * 0.04, color: color(0x08173F, alpha: 0.45))
+    ctx.addPath(arrow)
+    ctx.setStrokeColor(color(0xFFFFFF))
+    ctx.setLineWidth(1.4 * k)
+    ctx.setLineJoin(.round)
     ctx.strokePath()
+    ctx.restoreGState()
+
+    // Navy gradient fill.
+    ctx.saveGState()
+    ctx.addPath(arrow)
+    ctx.clip()
+    let arrowGrad = CGGradient(
+        colorsSpace: cs,
+        colors: [color(0x1F3F8C), color(0x0F2A66), color(0x08173F)] as CFArray,
+        locations: [0.0, 0.55, 1.0]
+    )!
+    ctx.drawLinearGradient(arrowGrad, start: pt(3, 3), end: pt(20, 20), options: [])
+    ctx.restoreGState()
 
     ctx.restoreGState()  // unclip squircle
     NSGraphicsContext.restoreGraphicsState()
