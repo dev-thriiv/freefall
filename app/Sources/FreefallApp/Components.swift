@@ -5,12 +5,12 @@ import SwiftUI
 typealias P = Theme.Palette
 typealias T = Theme.Typography
 
-/// The Drop as a brand mark.
+/// The companion pointer as a brand mark.
 struct DropMark: View {
     var size: CGFloat = 16
     var body: some View {
-        DropShape().fill(Theme.Gradient.body(for: .idle))
-            .overlay(DropShape().stroke(.white.opacity(0.9), lineWidth: 1))
+        BuddyView(state: .idle)
+            .scaleEffect(size / 28)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
@@ -131,7 +131,7 @@ struct PrimaryButton: ButtonStyle {
             .padding(.horizontal, 12)
             .frame(height: 28)
             .background(RoundedRectangle(cornerRadius: Theme.Radius.button)
-                .fill(LinearGradient(colors: [P.canopyHi, configuration.isPressed ? P.canopyDeep : P.canopy], startPoint: .top, endPoint: .bottom)))
+                .fill(LinearGradient(colors: [P.actionHi, configuration.isPressed ? P.canopyDeep : P.action], startPoint: .top, endPoint: .bottom)))
             .shadow(color: P.canopy.opacity(0.35), radius: 4, y: 2)
     }
 }

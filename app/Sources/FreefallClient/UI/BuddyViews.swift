@@ -1,20 +1,21 @@
 import AppKit
 import SwiftUI
 
-/// The Drop: a circle (r 9, centre 16,16 in a 28 pt box) with a tangent point
-/// at (3, 3), which is the hotspot.
+/// The pointer: a rounded triangle whose tip at (3, 3) in a 28 pt box is the
+/// hotspot.
 public struct DropShape: Shape {
     public init() {}
+    static let corners: [CGPoint] = [CGPoint(x: 3, y: 3), CGPoint(x: 23, y: 11.5), CGPoint(x: 11.5, y: 23)]
+    static let rounding: [CGFloat] = [1.2, 3.2, 3.2]
     public func path(in rect: CGRect) -> Path {
         let k = rect.width / 28
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * k, y: rect.minY + y * k) }
+        func p(_ c: CGPoint) -> CGPoint { CGPoint(x: rect.minX + c.x * k, y: rect.minY + c.y * k) }
+        let c = Self.corners.map(p)
         var path = Path()
-        path.move(to: p(3, 3))
-        path.addLine(to: p(18.43, 7.34))
-        let c = p(16, 16)
-        let a0 = atan2(7.34 - 16, 18.43 - 16)
-        let a1 = atan2(18.43 - 16, 7.34 - 16)
-        path.addArc(center: c, radius: 9 * k, startAngle: .radians(a0), endAngle: .radians(a1), clockwise: false)
+        path.move(to: CGPoint(x: (c[0].x + c[2].x) / 2, y: (c[0].y + c[2].y) / 2))
+        for i in 0..<3 {
+            path.addArc(tangent1End: c[i], tangent2End: c[(i + 1) % 3], radius: Self.rounding[i] * k)
+        }
         path.closeSubpath()
         return path
     }
@@ -27,20 +28,20 @@ struct BuddyGlyph: View {
         Group {
             switch state {
             case .paused, .waiting:
-                HStack(spacing: 2.2) {
-                    RoundedRectangle(cornerRadius: 0.8).frame(width: 2.2, height: 7)
-                    RoundedRectangle(cornerRadius: 0.8).frame(width: 2.2, height: 7)
+                HStack(spacing: 1.8) {
+                    RoundedRectangle(cornerRadius: 0.8).frame(width: 1.8, height: 5.5)
+                    RoundedRectangle(cornerRadius: 0.8).frame(width: 1.8, height: 5.5)
                 }
             case .error:
-                Text("!").font(.system(size: 10, weight: .heavy))
+                Text("!").font(.system(size: 8, weight: .heavy))
             case .done:
-                Image(systemName: "checkmark").font(.system(size: 7.5, weight: .heavy))
+                Image(systemName: "checkmark").font(.system(size: 6.5, weight: .heavy))
             default:
                 EmptyView()
             }
         }
         .foregroundStyle(.white)
-        .position(x: 16, y: 16)
+        .position(x: 12.2, y: 12.2)
         .transition(.scale.combined(with: .opacity))
     }
 }
@@ -65,8 +66,8 @@ public struct BuddyView: View {
         switch state {
         case .waiting, .paused: return (Theme.Palette.hold.opacity(0.45), 7, 4)
         case .error: return (Theme.Palette.cutaway.opacity(0.4), 6, 4)
-        case .working: return (Theme.Palette.canopy.opacity(0.55), 10, 6)
-        default: return (Theme.Palette.canopy.opacity(0.40), 6, 4)
+        case .working: return (Theme.Palette.canopy.opacity(0.55), 6, 2)
+        default: return (Color.black.opacity(0.3), 2.5, 1)
         }
     }
 
@@ -76,16 +77,16 @@ public struct BuddyView: View {
             if state == .listening {
                 let lv = micLevel
                 Circle().stroke(Theme.Palette.canopy, lineWidth: 1.6)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 30, height: 30)
                     .scaleEffect(reduce ? 1.3 : 1 + lv * 0.9)
                     .opacity(reduce ? 0.2 + lv * 0.5 : 0.55)
-                    .position(x: 16, y: 16)
+                    .position(x: 14, y: 14)
                 if !reduce {
                     Circle().stroke(Theme.Palette.canopy, lineWidth: 1.2)
-                        .frame(width: 22, height: 22)
+                        .frame(width: 30, height: 30)
                         .scaleEffect(1.3 + lv * 1.3)
                         .opacity(0.22)
-                        .position(x: 16, y: 16)
+                        .position(x: 14, y: 14)
                 }
             }
             if let b = burst, b < 0.6 {
@@ -93,20 +94,17 @@ public struct BuddyView: View {
                     .frame(width: 22, height: 22)
                     .scaleEffect(0.6 + 1.6 * (b / 0.6))
                     .opacity(0.5 * (1 - b / 0.6))
-                    .position(x: 16, y: 16)
+                    .position(x: 14, y: 14)
             }
-            // Two stacked fills so state colour crossfades instead of interpolating gradients.
-            DropShape().fill(Theme.Gradient.body(for: .idle)).opacity(state.usesCanopy ? 1 : 0)
-            DropShape().fill(Theme.Gradient.body(for: state)).opacity(state.usesCanopy ? 0 : 1)
+            // A white rim, like the system cursor, keeps it visible on dark and light.
+            DropShape().stroke(Color.white, style: StrokeStyle(lineWidth: 2.4, lineJoin: .round))
+            DropShape().fill(Theme.Gradient.body(for: state))
             if state == .thinking {
                 ShimmerBand(time: time).frame(width: 28, height: 28).clipped().mask(DropShape())
             }
-            Ellipse().fill(.white.opacity(0.35)).frame(width: 9, height: 6)
-                .rotationEffect(.degrees(-45)).position(x: 12.5, y: 12.5)
             if Theme.Accessibility.increaseContrast {
                 DropShape().stroke(Theme.Palette.ink.opacity(0.6), lineWidth: 2.6)
             }
-            DropShape().stroke(.white.opacity(0.95), lineWidth: 1.6)
             BuddyGlyph(state: state)
         }
         .frame(width: 28, height: 28)
@@ -117,10 +115,6 @@ public struct BuddyView: View {
         .animation(.easeInOut(duration: Theme.Duration.fast), value: state)
         .accessibilityHidden(true)
     }
-}
-
-extension BuddyState {
-    var usesCanopy: Bool { !(self == .waiting || self == .paused || self == .error) }
 }
 
 /// A light band sweeping across at 115 degrees every 1.1 s.

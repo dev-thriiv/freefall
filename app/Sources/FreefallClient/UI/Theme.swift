@@ -13,11 +13,18 @@ public enum Theme {
     }
 
     public enum Palette {
-        public static let canopy = dynamic(0xFF6233, 0xFF7246)
-        public static let canopyHi = dynamic(0xFF8F61, 0xFF9C73)
-        public static let canopyDeep = dynamic(0xE34A1C, 0xF0582B)
-        public static let canopySoft = dynamic(0xFF6233, 0xFF7246, la: 0.12, da: 0.16)
-        public static let sky = dynamic(0x5E9BFF, 0x7EAFFF)
+        // Sky blue accent. canopy (light) carries white text at 4.5:1.
+        public static let canopy = dynamic(0x1A6FE0, 0x4AA3FF)
+        public static let canopyHi = dynamic(0x6CC8FF, 0x8AD8FF)
+        public static let canopyDeep = dynamic(0x1254C4, 0x2B7FF0)
+        public static let canopySoft = dynamic(0x1A6FE0, 0x4AA3FF, la: 0.12, da: 0.18)
+        public static let sky = dynamic(0x7FE0FF, 0x9BE7FF)
+        /// The companion's pointer: deep navy.
+        public static let pointer = Color(nsColor: NSColor(hex: 0x0F2A66))
+        public static let pointerDeep = Color(nsColor: NSColor(hex: 0x08173F))
+        /// Filled buttons with white text: at least 4:1 at the light top, 4.8:1 below.
+        public static let action = Color(nsColor: NSColor(hex: 0x1A6FE0))
+        public static let actionHi = Color(nsColor: NSColor(hex: 0x2F7FEA))
         public static let hold = dynamic(0xF2A600, 0xFFBB2E)
         public static let holdDeep = dynamic(0xD48A00, 0xE8A010)
         public static let cutaway = dynamic(0xE3365A, 0xFF5577)
@@ -29,7 +36,7 @@ public enum Theme {
         public static let hairlineStrong = dynamic(0x15171C, 0xFFFFFF, la: 0.16, da: 0.16)
         public static let surface = dynamic(0xFFFFFF, 0x1D1F26)
         public static let surfaceSunken = dynamic(0xF2F3F5, 0x15171C)
-        public static let materialTint = dynamic(0xFFFFFF, 0x1E2028, la: 0.72, da: 0.78)
+        public static let materialTint = dynamic(0xF4F9FF, 0x16203A, la: 0.58, da: 0.66)
         public static let stratos = Color(nsColor: NSColor(hex: 0x0E1222))
     }
 
@@ -38,7 +45,7 @@ public enum Theme {
             switch s {
             case .waiting, .paused: return [Palette.hold.opacity(0.85), Palette.hold, Palette.holdDeep]
             case .error: return [Palette.cutaway.opacity(0.85), Palette.cutaway, Palette.cutaway]
-            default: return [Palette.canopyHi, Palette.canopy, Palette.canopyDeep]
+            default: return [Palette.pointer.opacity(0.92), Palette.pointer, Palette.pointerDeep]
             }
         }
         public static func body(for s: BuddyState) -> LinearGradient {
@@ -46,7 +53,7 @@ public enum Theme {
         }
         /// Altitude: high (cool) to horizon (warm), for onboarding art.
         public static let altitude = LinearGradient(
-            colors: [Color(nsColor: NSColor(hex: 0x8DB3EC)), Color(nsColor: NSColor(hex: 0xC9D3EA)), Color(nsColor: NSColor(hex: 0xF6C9A8)), Color(nsColor: NSColor(hex: 0xF4A27C))],
+            colors: [Color(nsColor: NSColor(hex: 0x5FB2FF)), Color(nsColor: NSColor(hex: 0xA6DCFF)), Color(nsColor: NSColor(hex: 0xCDEFD6)), Color(nsColor: NSColor(hex: 0xB9E27A))],
             startPoint: .top, endPoint: .bottom)
     }
 
@@ -64,7 +71,7 @@ public enum Theme {
     }
 
     public enum Radius {
-        public static let bubble: CGFloat = 14, popover: CGFloat = 14, window: CGFloat = 12, card: CGFloat = 10
+        public static let bubble: CGFloat = 18, popover: CGFloat = 18, window: CGFloat = 16, card: CGFloat = 14
         public static let field: CGFloat = 8, button: CGFloat = 7, segment: CGFloat = 7, keycap: CGFloat = 8
     }
 
