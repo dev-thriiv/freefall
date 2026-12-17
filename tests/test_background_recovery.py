@@ -202,6 +202,13 @@ def test_recoverable_table_and_prompts():
         == (RECOVERY_HINTS["background_focus"])
     )
     assert recoverable("background_focus: x", "drive") is None  # never in Drive: fail closed
+    # A window that is not open: only the list was read, so Drive recovers too,
+    # and the model gets the client's list of windows.
+    hint = recoverable('window_not_found: open windows: Google Chrome "Inbox"; Notes "Shopping"', "drive")
+    assert hint.startswith(RECOVERY_HINTS["window_not_found"]) and 'Google Chrome "Inbox"' in hint
+    assert recoverable("window_not_found: x\x1b[2J" + "y" * 900, "background").endswith("y")
+    assert len(recoverable("window_not_found: " + "y" * 900, "background")) < len(RECOVERY_HINTS["window_not_found"]) + 620
+    assert recoverable("window_not_found: x", "guide") is None
     for mode in ("drive", "guide"):
         assert recoverable("no_target_app", mode) is None
     for error in ("stale_target", "open_failed", "", None, "deny"):

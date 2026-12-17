@@ -269,6 +269,7 @@ public final class Executor {
             return ExecOutcome(ok: false, error: "bad_command: element commands need an element table", via: "none")
         }
         if case .open(let name) = cmd { return open(name) }
+        if case .window(let query) = cmd { return window(query) }
         // The picture travels with the wire command; the session calls copyPicture.
         if case .copyRegion = cmd { return copyPicture(nil) }
         var planHeld = held
@@ -813,6 +814,63 @@ public final class Executor {
             observed["opened_app"] = app.localizedName
         }
         return ExecOutcome(ok: true, via: "workspace", postedAt: t, observed: observed)
+    }
+
+    // MARK: - window "words"
+
+    /// The open windows of regular apps, each app's front to back, front app
+    /// first. With a target app, only its windows. Replaceable in tests.
+    public var openWindows: () -> [(pid: pid_t, window: AXNode, info: WindowPick.Window)] = {
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let apps = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() }
+            .sorted { ($0.processIdentifier == front ? 0 : 1) < ($1.processIdentifier == front ? 0 : 1) }
+        return apps.flatMap { app -> [(pid: pid_t, window: AXNode, info: WindowPick.Window)] in
+            let pid = app.processIdentifier
+            return AXNode(AXUIElementCreateApplication(pid)).windows
+                // Document windows can report AXDialog (TextEdit on macOS 27):
+                // keep every window but floating palettes.
+                .filter { $0.role == "AXWindow" && !["AXFloatingWindow", "AXSystemFloatingWindow"].contains($0.subrole) }
+                .map { (pid, $0, WindowPick.Window(app: app.localizedName ?? "App", title: $0.title)) }
+        }
+    }
+
+    /// `window "words"`: bring the open window those words name forward
+    /// (WindowPick), un-minimising it. Drive also brings its app to the front;
+    /// background raises it inside its app and sends the next keys there.
+    /// Not found: the error lists the named app's windows (or only app names)
+    /// so the next line can name one.
+    func window(_ query: String) -> ExecOutcome {
+        func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
+        if mode == .guide { return fail(Self.guideRefusal) }
+        var all = openWindows()
+        if let t = targetApp {
+            guard let app = Apps.find(t) else { return fail("off_target_app") }
+            all = all.filter { $0.pid == app.processIdentifier }
+        }
+        guard !all.isEmpty else { return fail("window_not_found: no open windows") }
+        let front = NSWorkspace.shared.frontmostApplication?.localizedName
+        guard let i = WindowPick.choose(query, in: all.map(\.info), frontApp: front) else {
+            return fail("window_not_found: " + WindowPick.notFound(query, in: all.map(\.info)))
+        }
+        let pick = all[i]
+        var observed = ["window": pick.info.label]
+        if mode == .dryRun {
+            return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: observed)
+        }
+        let t = clock.now()
+        if (pick.window.attr(kAXMinimizedAttribute) as? Bool) == true {
+            _ = pick.window.set(kAXMinimizedAttribute, kCFBooleanFalse)
+        }
+        _ = pick.window.set(kAXMainAttribute, kCFBooleanTrue)
+        guard pick.window.perform(kAXRaiseAction) else { return fail("window_raise_failed") }
+        if mode == .drive {
+            NSRunningApplication(processIdentifier: pick.pid)?.activate()
+        } else if held.isEmpty {
+            lastPID = pick.pid  // the next keys go to this window's app
+        }
+        observed["app"] = pick.info.app
+        return ExecOutcome(ok: true, via: "ax", postedAt: t, observed: observed)
     }
 
     // MARK: - copy X Y W H

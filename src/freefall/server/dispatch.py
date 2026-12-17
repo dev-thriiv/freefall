@@ -374,10 +374,15 @@ RECOVERY_HINTS = {
     "task inside the shared app, or tell the user with say what you need them to share.",
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
     "off_target_element": "that element is not in the app you are working in. Use the elements listed this turn.",
+    "window_not_found": "no open window matches those words. Name one of these windows by words from its title, "
+    "or open the app if it has none:",
     "background_focus": "focusing that element would bring its app to the front, which Background mode never "
     "does. Click it by its position, or type into it with type #N; if it really needs focus, say so with say "
     "and ask the user to switch to Drive mode.",
 }
+# Safe to recover from in Drive too: the client only read the window list.
+DRIVE_RECOVERABLE = {"window_not_found"}
+MAX_WINDOW_LIST_CHARS = 600
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
 FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it
 
@@ -391,9 +396,18 @@ def _cmd_serial(cmd_id) -> int:
 
 def recoverable(error, mode):
     """The planner hint for a client refusal it may recover from, else None."""
-    if not isinstance(error, str) or mode not in ("background", "dry-run"):
+    if not isinstance(error, str):
         return None
-    return RECOVERY_HINTS.get(error.split(":")[0].strip())
+    code = error.split(":")[0].strip()
+    if mode not in ("background", "dry-run") and not (mode == "drive" and code in DRIVE_RECOVERABLE):
+        return None
+    hint = RECOVERY_HINTS.get(code)
+    if hint and code == "window_not_found":
+        # The client's list of open windows (titles are app text: one line, capped).
+        listed = " ".join(error.split(":", 1)[1].split()) if ":" in error else ""
+        listed = "".join(ch for ch in listed if ch.isprintable())[:MAX_WINDOW_LIST_CHARS]
+        hint = f"{hint} {listed}" if listed else hint
+    return hint
 
 
 def client_to_session(at, frame):

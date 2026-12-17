@@ -90,3 +90,12 @@ def test_code_fences_and_flush():
     out = parse_all(text)
     assert [c.verb for c in out] == ["click", "press", "done"]
     assert [c.index for c in out] == [0, 1, 2]
+
+
+def test_window_line_parses_and_counts_as_acting():
+    from freefall.commands import MUTATING
+
+    c = parse_line('window "Flights to Lisbon"')
+    assert isinstance(c, Command) and c.verb == "window" and c.args["text"] == "Flights to Lisbon"
+    assert "window" in MUTATING
+    assert isinstance(parse_line('window ""'), Rejected)
