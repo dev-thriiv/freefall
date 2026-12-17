@@ -75,20 +75,30 @@ struct OverlayRootView: View {
             if !model.ink.isEmpty { InkLayer(inks: model.ink, origin: origin, time: pose.time) }
             if !pose.trail.isEmpty && !Theme.Motion.reduce {
                 Canvas { ctx, _ in
-                    for d in pose.trail {
-                        let p = local(d.point)
-                        ctx.fill(Path(ellipseIn: CGRect(x: p.x - d.size / 2, y: p.y - d.size / 2, width: d.size, height: d.size)),
-                                 with: .color(Theme.Palette.canopy.opacity(d.alpha)))
+                    // A short, faint wake behind the whole pointer: one
+                    // continuous stroke from the body's centre, as wide as the
+                    // pointer, fading to nothing. No dots, no seams.
+                    let a = pose.tilt * .pi / 180, k = pose.scale
+                    let c = CGPoint(x: Theme.Buddy.tipToCenter.width * k, y: Theme.Buddy.tipToCenter.height * k)
+                    let off = CGPoint(x: c.x * cos(a) - c.y * sin(a), y: c.x * sin(a) + c.y * cos(a))
+                    func body(_ p: CGPoint) -> CGPoint { let l = local(p); return CGPoint(x: l.x + off.x, y: l.y + off.y) }
+                    let pts = [body(pose.tip)] + pose.trail.map { body($0.point) }
+                    guard pts.count > 2 else { return }
+                    // A streak: wide at the pointer, tapering to a fine point.
+                    // Each stroke is shorter and wider than the last, each fading out.
+                    for (share, width, alpha) in [(1.0, 2.5, 0.16), (0.6, 8.0, 0.10), (0.3, 15.0, 0.08)] {
+                        let n = max(2, Int((Double(pts.count) * share).rounded()))
+                        var path = Path()
+                        path.addLines(Array(pts.prefix(n)))
+                        let fade = Gradient(colors: [Theme.Palette.canopy.opacity(alpha), Theme.Palette.sky.opacity(0)])
+                        ctx.stroke(path, with: .linearGradient(fade, startPoint: pts[0], endPoint: pts[n - 1]),
+                                   style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
                     }
                 }
                 .allowsHitTesting(false)
             }
             if let r = model.ripple {
-                let k = max(0, (pose.time - r.time) / 0.6)
-                Circle().stroke(Theme.Palette.canopy, lineWidth: 2)
-                    .frame(width: 26, height: 26)
-                    .scaleEffect(0.4 + 1.2 * k)
-                    .opacity(max(0, 0.7 * (1 - k)))
+                ClickRipple(progress: min(1, max(0, (pose.time - r.time) / ClickRipple.duration)))
                     .position(local(r.point))
                     .allowsHitTesting(false)
             }
@@ -96,8 +106,12 @@ struct OverlayRootView: View {
                 BuddyView(state: model.state, micLevel: model.micLevel, time: pose.time, breath: pose.breath,
                           burst: model.burstStart.map { pose.time - $0 })
                     .scaleEffect(pose.scale, anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
-                    .rotationEffect(.degrees(pose.tilt), anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
+                    // Turns around its tip, so the point stays on the path.
+                    .rotationEffect(.degrees(pose.tilt), anchor: UnitPoint(x: 3 / 28, y: 3 / 28))
                     .position(x: tip.x - 3 + 14 + pose.shake, y: tip.y - 3 + 14)
+                    // Shown only while Freefall is in use.
+                    .opacity(model.state == .idle && model.bubble == nil ? 0 : 1)
+                    .animation(.easeOut(duration: Theme.Duration.fast), value: model.state == .idle)
                     .allowsHitTesting(false)
                 if let b = model.bubble {
                     let flip = center.x + 24 + 240 > size.width
@@ -298,5 +312,59 @@ public final class OverlayController {
         for p in panels where p.ignoresMouseEvents == overPill {
             p.ignoresMouseEvents = !overPill
         }
+    }
+}
+
+/// Where Freefall clicked: like a drop landing on water. A soft glow blooms
+/// out, and two wobbly rings spread after it, settling into circles as they
+/// fade. 0.8 s; `progress` runs 0 to 1.
+struct ClickRipple: View {
+    static let duration = 0.8
+    let progress: Double
+
+    static func easeOut(_ x: Double) -> Double { 1 - pow(1 - min(1, max(0, x)), 3) }
+
+    var body: some View {
+        let k = progress
+        let e = Self.easeOut(k)
+        let late = max(0, (k - 0.18) / 0.82)
+        ZStack {
+            Circle()
+                .fill(RadialGradient(colors: [Theme.Palette.sky.opacity(0.45), Theme.Palette.canopy.opacity(0.12), .clear],
+                                     center: .center, startRadius: 0, endRadius: 24))
+                .frame(width: 48, height: 48)
+                .scaleEffect(0.25 + 0.75 * e)
+                .opacity(pow(1 - k, 2))
+            RippleRing(wobble: 0.055 * (1 - k), phase: k * 3)
+                .stroke(Theme.Palette.canopy.opacity(0.55 * (1 - k)), lineWidth: 0.6 + 1.4 * (1 - k))
+                .frame(width: 8 + 46 * e, height: 8 + 46 * e)
+            if late > 0 {
+                RippleRing(wobble: 0.045 * (1 - late), phase: 1.3 + late * 3)
+                    .stroke(Theme.Palette.sky.opacity(0.45 * (1 - late)), lineWidth: 0.5 + 1.0 * (1 - late))
+                    .frame(width: 6 + 30 * Self.easeOut(late), height: 6 + 30 * Self.easeOut(late))
+            }
+        }
+        .frame(width: 60, height: 60)
+    }
+}
+
+/// A circle whose edge wobbles gently (five soft lobes), for an organic ring.
+struct RippleRing: Shape {
+    var wobble: Double
+    var phase: Double
+
+    func path(in rect: CGRect) -> Path {
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        let r = min(rect.width, rect.height) / 2
+        var p = Path()
+        let steps = 72
+        for i in 0...steps {
+            let a = Double(i) / Double(steps) * 2 * .pi
+            let rr = r * (1 + wobble * sin(5 * a + phase) + wobble * 0.5 * sin(3 * a - phase * 1.7))
+            let pt = CGPoint(x: c.x + rr * cos(a), y: c.y + rr * sin(a))
+            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        p.closeSubpath()
+        return p
     }
 }

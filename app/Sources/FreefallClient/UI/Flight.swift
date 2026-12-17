@@ -46,12 +46,13 @@ public struct Flight: Equatable, Sendable {
         let u = progress(at: time)
         let e = Self.easeInOutCubic(u)
         let tan = tangent(e)
-        // Rotate toward travel; the Drop's tip points up-left (-135 deg) at rest.
+        // Rotate toward travel; the pointer's tip points up-left (-135 deg) at rest.
         var angle = atan2(tan.y, tan.x) * 180 / .pi + 135
         while angle > 180 { angle -= 360 }
         while angle < -180 { angle += 360 }
         let w = sin(.pi * u)
-        let tilt = max(-Theme.Buddy.maxTilt, min(Theme.Buddy.maxTilt, angle * w))
+        // A gradual lean toward travel, at most maxTilt, easing back to rest by landing.
+        let tilt = max(-Theme.Buddy.maxTilt, min(Theme.Buddy.maxTilt, angle * 0.5 * w))
         return (point(e), tilt, 1 + 0.12 * w)
     }
 

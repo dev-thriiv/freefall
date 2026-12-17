@@ -892,6 +892,10 @@ import Testing
         #expect(mid.point.y < 500)
         #expect(abs(mid.scale - 1.12) < 0.01)
         #expect(abs(mid.tilt) <= Theme.Buddy.maxTilt)
+        // Flying right, the up-left pointer leans toward travel, gently, and is
+        // back at rest when it lands.
+        #expect(mid.tilt > 40 && mid.tilt <= Theme.Buddy.maxTilt)
+        #expect(abs(end.tilt) < 0.01)
         #expect(!f.trail(at: f.duration / 2).isEmpty)
         #expect(f.trail(at: f.duration + 0.1).isEmpty)
         // also arcs up when flying right-to-left

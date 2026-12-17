@@ -111,9 +111,10 @@ public enum Theme {
         }
         nonisolated(unsafe) public static var speed: Speed = .normal
         public static func arcLift(_ d: CGFloat) -> CGFloat { min(d * 0.22, 110) }
-        public static let trailSamples = 12
-        public static let trailStep: Double = 0.022
-        public static let maxTilt: Double = 40
+        public static let trailSamples = 8
+        public static let trailStep: Double = 0.007
+        /// The pointer leans gently toward where it flies.
+        public static let maxTilt: Double = 55
         public static let pillGap: CGFloat = 22
     }
 
