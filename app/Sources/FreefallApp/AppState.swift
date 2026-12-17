@@ -336,6 +336,12 @@ final class AppState: ObservableObject {
     @Published var tasks: [TaskRecord] = []
     @Published var draft = ""
     @Published var listening = false
+    /// Fn tapped on: the mic stays open and each request is cut at its pause
+    /// (PauseSplitter) and runs at once; only speech is sent.
+    @Published var handsFree = false
+    /// Audio thread only (onChunk): the splitter and the lead-in it holds.
+    private var splitter = PauseSplitter()
+    private var leadIn: [Data] = []
     @Published var live = false
     @Published var liveDetail: String?
     /// The model that transcribes on this Mac (LocalSpeechModel id); "" = in the cloud.
@@ -1204,6 +1210,7 @@ final class AppState: ObservableObject {
                 self.overlay.model.setMicLevel(lv)
             }
         }
+        let handsFree = self.handsFree
         mic.onChunk = { [weak self] c in
             guard let self else { return }
             self.audioWatchLock.lock()
@@ -1211,9 +1218,10 @@ final class AppState: ObservableObject {
             self.audioWatchLock.unlock()
             guard current == gen else { return }
             if requiresLive && !self.live { return }
+            self.noteAudio(gen, at: self.audioClock())
+            if handsFree { self.splitHandsFree(c, gen: gen); return }
             self.audioSeq &+= 1
             self.session?.sendAudio(c, seq: self.audioSeq)
-            self.noteAudio(gen, at: self.audioClock())
         }
         stopAudioWatch?()
         stopAudioWatch = startAudioWatch { [weak self] in self?.checkMicrophoneAudio() }
@@ -1292,6 +1300,61 @@ final class AppState: ObservableObject {
         if stalled { audioWarningShowing = true }
         if audioWarningShowing, stalledFor != nil, pillShowsMicState, overlay.model.labelText != Self.noAudioWarning {
             overlay.model.showError(Self.noAudioWarning)
+        }
+    }
+
+    // MARK: - Hands-free (Fn tap)
+
+    /// One chunk of hands-free audio, on the audio thread: quiet is kept as
+    /// lead-in (the first syllable), speech is sent, a pause ends the request.
+    private func splitHandsFree(_ c: Data, gen: Int) {
+        let samples = c.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }.map { Int16(littleEndian: $0) }
+        let ms = Double(samples.count) / 24.0
+        switch splitter.feed(db: PauseSplitter.dbfs(samples), ms: ms) {
+        case .hold:
+            leadIn.append(c)
+            if leadIn.count > 12 { leadIn.removeFirst() }  // about half a second
+        case .start:
+            for d in leadIn + [c] { audioSeq &+= 1; session?.sendAudio(d, seq: audioSeq) }
+            leadIn.removeAll()
+        case .send:
+            audioSeq &+= 1
+            session?.sendAudio(c, seq: audioSeq)
+        case .end:
+            audioSeq &+= 1
+            session?.sendAudio(c, seq: audioSeq)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.handsFree, self.audioGeneration == gen else { return }
+                self.session?.endAudio()  // this request runs now
+                self.session?.beginTalk()  // and the next one is heard
+            }
+        }
+    }
+
+    /// Fn tap: listening on (hands-free) or off.
+    func toggleHandsFree() {
+        if handsFree || listening { stopHandsFree(); return }
+        handsFree = true
+        splitter = PauseSplitter()
+        leadIn.removeAll()
+        startListening()
+        if !listening { handsFree = false }  // refused: no mic, no consent
+    }
+
+    func stopHandsFree() {
+        guard handsFree else { stopListening(); return }
+        handsFree = false
+        guard listening, !live else { return }
+        mic.stop()
+        endAudioCapture()  // no more chunks from here on
+        listening = false
+        let midRequest = splitter.stop()
+        leadIn.removeAll()
+        if midRequest {
+            session?.endAudio()  // what was being said still runs
+            overlay.model.set(state: .thinking)
+        } else {
+            overlay.model.set(state: .idle)
         }
     }
 

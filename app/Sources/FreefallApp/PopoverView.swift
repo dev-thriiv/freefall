@@ -200,7 +200,7 @@ struct PopoverView: View {
                 .help("Instant commands need no model: " + Freefall.instantExamples.joined(separator: ", "))
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Talk shortcut: hold \(state.companion.talkWords), from any app")
+        .accessibilityLabel(state.companion.talksWithFn ? "Talk shortcut: tap Fn to start and stop listening, from any app" : "Talk shortcut: hold \(state.companion.talkWords), from any app")
     }
 
     /// Under the talk hint: the shortcut was changed for this Mac, or the

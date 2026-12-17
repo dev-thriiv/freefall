@@ -1,6 +1,7 @@
 """One app, one task store and at most one acting turn at a time."""
 
 import asyncio
+import contextlib
 import json
 import math
 import struct
@@ -303,6 +304,10 @@ class Session:
         self.fresh_after = None
         self.capture = None
         self.transcription = None
+        # Hands-free: requests heard while a task runs, started in order once
+        # the turn is free (stop clears them).
+        self.queued: list[str] = []
+        self.queue_job = None
         # Transcribes push to talk in the pause before the keys are released
         # (audio/early.py); one per recording, handed to listen() at the end.
         # It only transcribes: nothing is planned or run before the release.
@@ -640,6 +645,36 @@ class Session:
         tags dropped, a stop word stops, anything else is the user's task)."""
         await self.listen(b"", transcript=text)
 
+    async def listen_after(self, before, pcm, early):
+        if before is not None:
+            with contextlib.suppress(BaseException):
+                await asyncio.shield(before)
+        await self.listen(pcm, early)
+
+    async def run_queued(self):
+        """Start the requests heard during a task, one by one, each once the
+        turn is free. Gives up after five minutes of waiting or on stop."""
+        while self.queued:
+            for _ in range(3000):
+                if not self.turn_busy():
+                    break
+                await asyncio.sleep(0.1)
+            else:
+                self.queued.clear()
+                return
+            if not self.queued:
+                return
+            text = self.queued.pop(0)
+            if self.guard_tripped():
+                self.queued.clear()
+                return
+            try:
+                await self.start(text, user=True)
+            except ValueError as exc:
+                await self.emit("error", code="busy", message=str(exc)[:200])
+                self.queued.clear()
+                return
+
     async def listen(self, pcm, early=None, transcript: str | None = None):
         try:
             failure = None
@@ -665,6 +700,12 @@ class Session:
                 # a task runs (a new task would only be refused as busy).
                 failure = "Heard stop. Could not stop the task."
                 await self.stop()
+                return
+            if self.turn_busy():
+                # Said while a task runs (hands-free): it runs next, in order.
+                self.queued.append(text)
+                if self.queue_job is None or self.queue_job.done():
+                    self.queue_job = asyncio.create_task(self.run_queued())
                 return
             if not self.guard_tripped():
                 await self.start(text, user=True)  # spoken by the user
@@ -770,10 +811,6 @@ class Session:
                 # Both are ordinary at the talk keys, not protocol errors: a
                 # tap shorter than the mic's start-up sends no PCM, and a
                 # second utterance can end while the first is transcribing.
-                if self.transcription and not self.transcription.done():
-                    self.drop_audio()  # never prepend it to the next utterance
-                    await self.emit("error", code="audio_busy", message="Still transcribing, try again")
-                    return
                 if not self.audio:
                     await self.emit("error", code="audio_empty", message="No audio: hold the talk keys")
                     return
@@ -781,7 +818,10 @@ class Session:
                 # were released (instant commands).
                 self.request_pointer = _point(d.get("pointer"))
                 early, self.early = self.early, None
-                self.transcription = asyncio.create_task(self.listen(bytes(self.audio), early))
+                # A second utterance can end while the first is transcribing
+                # (hands-free): it waits its turn instead of being dropped.
+                before = self.transcription if self.transcription and not self.transcription.done() else None
+                self.transcription = asyncio.create_task(self.listen_after(before, bytes(self.audio), early))
                 self.audio.clear()
             case "input.text.append":
                 replay = d.get("replay", False)
@@ -1636,6 +1676,7 @@ class Session:
 
     async def stop(self, notify=True):
         self.stopping = True
+        self.queued.clear()  # stop drops what was waiting too
         try:
             cancelled = []
             tools = []

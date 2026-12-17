@@ -1268,11 +1268,29 @@ public final class ClientSession {
             finish(cmd, out)
             return
         }
-        // The action runs now; the Drop flies to the target alongside it.
+        // The Drop flies to the target first; the click happens as it lands,
+        // so the screen changes when the pointer gets there, not before.
         if let pt = command.point, let m = mapping, let o = overlay, config.flyToTargets {
             let g = m.toGlobal(Double(pt.x), Double(pt.y))
-            o.model.fly(to: CGPoint(x: g.x, y: g.y))
+            landThen(o, CGPoint(x: g.x, y: g.y), ticket: ticket) { [weak self] in
+                self?.runOnQueue(cmd, command, backend: backend, mapping: mapping, ticket: ticket)
+            }
+            return
         }
+        let aimKeys = command.point == nil && KeyAim.isKeys(command) && overlay != nil && config.flyToTargets
+        if aimKeys {
+            // Keys have no point: the Drop goes where they land (KeyAim). Read
+            // beside the action, off the main thread, so the key never waits
+            // on accessibility (about 75 ms in Chrome).
+            DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+                guard let p = backend.keyAim(for: command) else { return }
+                DispatchQueue.main.async { if let self, self.generation == ticket { self.overlay?.model.fly(to: p) } }
+            }
+        }
+        runOnQueue(cmd, command, backend: backend, mapping: mapping, ticket: ticket)
+    }
+
+    func runOnQueue(_ cmd: WireCommand, _ command: Command, backend: Executor, mapping: Mapping?, ticket: UUID) {
         work.async { [weak self] in
             // Stopped while this waited on the queue: post nothing.
             guard let self, self.generation == ticket else { return }
@@ -1282,6 +1300,21 @@ public final class ClientSession {
                 self.finish(cmd, out)
             }
         }
+    }
+
+    /// Fly to `p`, then run `act` once on landing. A flight the overlay does
+    /// not draw (hidden, asleep) still acts after the longest flight time.
+    func landThen(_ o: OverlayController, _ p: CGPoint, ticket: UUID, _ act: @escaping () -> Void) {
+        var done = false
+        let once = { [weak self] in
+            guard !done, let self, self.generation == ticket else { return }
+            done = true
+            act()
+        }
+        let tip = o.model.pose.tip
+        if hypot(tip.x - p.x, tip.y - p.y) < 6, o.model.flight == nil { once(); return }  // already there
+        o.model.fly(to: p) { once() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Theme.Buddy.longestFlight + 0.2) { once() }
     }
 
     /// What the brain gets for one command: `error` and `observed` only,
@@ -1296,8 +1329,16 @@ public final class ClientSession {
         }
         let mapping = latest
         if let o = overlay, let c = entry.snapshot.center, config.flyToTargets, !command.isShow {
-            o.model.fly(to: CGPoint(x: c.x, y: c.y))
+            landThen(o, CGPoint(x: c.x, y: c.y), ticket: ticket) { [weak self] in
+                self?.runElementOnQueue(cmd, command, entry: entry, backend: backend, mapping: mapping, ticket: ticket)
+            }
+            return
         }
+        runElementOnQueue(cmd, command, entry: entry, backend: backend, mapping: mapping, ticket: ticket)
+    }
+
+    func runElementOnQueue(_ cmd: WireCommand, _ command: Command, entry: ElementEntry<AXNode>, backend: Executor,
+                           mapping: Mapping?, ticket: UUID) {
         work.async { [weak self] in
             // Stopped while this waited on the queue: post nothing.
             guard let self, self.generation == ticket else { return }

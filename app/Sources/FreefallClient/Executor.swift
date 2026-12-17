@@ -238,6 +238,32 @@ public final class Executor {
         return nil
     }
 
+    /// Where a keyboard line lands on screen (KeyAim): the window and focused
+    /// element of the app the keys go to. Drive: the app in front.
+    public func keyAim(for cmd: Command) -> CGPoint? {
+        let front = Apps.frontmost?.processIdentifier
+        let pid = mode == .drive ? (front != ownPID ? front : lastPID) : targetPID(at: nil)
+        guard let pid else { return nil }
+        let app = AXNode.application(pid: pid)
+        // A window on another Space or hidden still has a frame: never fly
+        // to an empty spot. Only a window on screen now counts.
+        guard let window = (app.node(kAXFocusedWindowAttribute) ?? app.node(kAXMainWindowAttribute))?.frame,
+              Self.onScreen(pid: pid, frame: window) else { return nil }
+        return KeyAim.point(for: cmd, window: window, focus: app.focused?.frame)
+    }
+
+    static func onScreen(pid: pid_t, frame: CGRect) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return false }
+        return list.contains { w in
+            guard (w[kCGWindowOwnerPID as String] as? Int).map(pid_t.init) == pid,
+                  (w[kCGWindowLayer as String] as? Int) == 0,
+                  let b = w[kCGWindowBounds as String] as? NSDictionary,
+                  let r = CGRect(dictionaryRepresentation: b as CFDictionary) else { return false }
+            return abs(r.minX - frame.minX) < 4 && abs(r.minY - frame.minY) < 4 && abs(r.width - frame.width) < 4
+        }
+    }
+
     // MARK: - Execute
 
     /// Marks the time this executor acts, so nothing it posts can approve

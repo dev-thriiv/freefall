@@ -292,8 +292,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         fnWatcher = nil
         if state.companion.talksWithFn {
             // Fn replaces the talk shortcut.
-            fnWatcher = FnKeyWatcher(down: { [weak self] in self?.state.startListening() },
-                                     up: { [weak self] in self?.state.stopListening() })
+            // Tap Fn: listening stays on, and each thing said runs at its pause.
+            fnWatcher = FnKeyWatcher(toggle: { [weak self] in self?.state.toggleHandsFree() })
         } else {
             let h = Hotkey(id: 1, keyCode: UInt32(talk.keyCode), modifiers: talk.carbonModifiers,
                            down: { [weak self] in self?.state.startListening() },
@@ -546,14 +546,12 @@ final class Hotkey {
 /// own windows; FnHold decides when talk starts and stops.
 final class FnKeyWatcher {
     private var monitors: [Any] = []
-    private var hold = FnHold()
-    private var timer: DispatchWorkItem?
-    private let down: () -> Void
-    private let up: () -> Void
+    private var tap = FnTap()
+    private let toggle: () -> Void
 
-    init(down: @escaping () -> Void, up: @escaping () -> Void) {
-        self.down = down
-        self.up = up
+    /// `toggle` runs on each tap of Fn alone (FnTap): listening on, then off.
+    init(toggle: @escaping () -> Void) {
+        self.toggle = toggle
         let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown]
         if let g = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] e in self?.handle(e) }) {
             monitors.append(g)
@@ -563,34 +561,13 @@ final class FnKeyWatcher {
         }
     }
 
-    deinit {
-        monitors.forEach(NSEvent.removeMonitor)
-        timer?.cancel()
-        if hold.talking { up() }
-    }
+    deinit { monitors.forEach(NSEvent.removeMonitor) }
 
     private func handle(_ e: NSEvent) {
-        let action: FnHold.Action
         if e.type == .flagsChanged && e.keyCode == 63 {
-            action = hold.fn(pressed: e.modifierFlags.contains(.function))
+            if tap.fn(pressed: e.modifierFlags.contains(.function), at: e.timestamp) { toggle() }
         } else {
-            action = hold.otherKey()
-        }
-        switch action {
-        case .arm:
-            let t = DispatchWorkItem { [weak self] in
-                guard let self else { return }
-                if self.hold.timerFired() == .start { self.down() }
-            }
-            timer = t
-            DispatchQueue.main.asyncAfter(deadline: .now() + FnHold.delay, execute: t)
-        case .disarm:
-            timer?.cancel()
-        case .stop:
-            timer?.cancel()
-            up()
-        case .start, .none:
-            break
+            tap.otherKey()
         }
     }
 }

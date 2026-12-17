@@ -24,7 +24,7 @@ extension OnboardingView {
                 Text("to talk, in any app.").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
             }
             .accessibilityElement(children: .ignore)
-            .obLabel("Hold \(state.companion.talkWords) to talk, in any app. Change it in Settings > Shortcuts.")
+            .obLabel(state.companion.talksWithFn ? "Tap Fn to talk, in any app, and tap it again to stop. Change it in Settings > Shortcuts." : "Hold \(state.companion.talkWords) to talk, in any app. Change it in Settings > Shortcuts.")
 
             speechModelList
 

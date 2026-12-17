@@ -319,7 +319,7 @@ struct SettingsView: View {
     var shortcuts: some View {
         Form {
             Section(header: FormHeader("Keys")) {
-                Toggle("Hold Fn to talk", isOn: $state.companion.talksWithFn)
+                Toggle("Tap Fn to talk, tap again to stop", isOn: $state.companion.talksWithFn)
                 if !state.companion.talksWithFn {
                     LabeledContent("Push to talk (hold)") {
                         ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open],

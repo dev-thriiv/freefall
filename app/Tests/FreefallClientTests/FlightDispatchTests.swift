@@ -5,8 +5,9 @@ import Testing
 @testable import FreefallClient
 @testable import FreefallCore
 
-/// An approved pointer action runs as soon as its target checks out; the
-/// companion flies alongside instead of holding the action until it lands (#70).
+/// An approved pointer action runs when the companion lands on its target, so
+/// the screen changes as the pointer gets there (flights are short: 0.18-0.42 s).
+/// It still runs when no frame step draws the landing, after the longest flight.
 /// Offline: dry-run records the click and posts nothing, and the overlay is never shown.
 @Suite(.serialized) struct FlightDispatchTests {
     static let display = DisplayGeometry(id: 1, x: 0, y: 0, widthPt: 1512, heightPt: 982, scale: 1)
@@ -28,32 +29,42 @@ import Testing
         return (s, overlay)
     }
 
-    @MainActor @Test func clickRunsWhileTheCompanionIsStillFlying() async throws {
+    @MainActor @Test func clickRunsWhenTheCompanionLands() async throws {
         let (s, overlay) = session()
         overlay.model.advance(pointer: .zero)
-        var done: [(line: String, out: ExecOutcome, flying: Bool, at: Double)] = []
-        s.events.commandDone = { c, out in done.append((c.line, out, overlay.model.flight != nil, BuddyModel.now)) }
+        var done: [(line: String, out: ExecOutcome, at: Double)] = []
+        s.events.commandDone = { c, out in done.append((c.line, out, BuddyModel.now)) }
 
         let ready = BuddyModel.now
         s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "dry-run")]
         s.pump()
-        // With Reduce Motion on, the companion jumps there and a click used to wait 150 ms.
         let lands = overlay.model.flight.map { $0.startTime + $0.duration } ?? ready + 0.15
-        // No frame step runs here, so a click held for the landing would never come.
-        await waitUntil { !done.isEmpty }
+        // Frame steps draw the flight; the landing runs the click.
+        while done.isEmpty && BuddyModel.now < ready + 2 {
+            overlay.model.advance(pointer: .zero)
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
         let first = try #require(done.first)
         #expect(first.out.ok && first.out.via == "dry-run")
-        #expect(first.flying || Theme.Motion.reduce)
-        #expect(first.at < lands, "acted \(Int((first.at - ready) * 1000)) ms after ready; the flight lands at \(Int((lands - ready) * 1000)) ms")
+        #expect(first.at >= lands - 0.01, "acted \(Int((first.at - ready) * 1000)) ms after ready; lands at \(Int((lands - ready) * 1000)) ms")
+        #expect(first.at - ready < Theme.Buddy.longestFlight + 0.3)
         #expect(first.out.planned.filter { $0.kind == .mouseDown }.count == 1)
         #expect(s.executor.postedCount == 0)
-        print("flight dispatch: ready 0 ms, done \(Int((first.at - ready) * 1000)) ms, lands \(Int((lands - ready) * 1000)) ms")
 
-        // The landing (and its ripple) runs nothing a second time.
-        overlay.model.advance(pointer: .zero, now: lands + 0.2)
-        try await Task.sleep(nanoseconds: 50_000_000)
-        #expect(overlay.model.flight == nil)
+        // The fallback timer after the landing runs nothing a second time.
+        try await Task.sleep(nanoseconds: UInt64((Theme.Buddy.longestFlight + 0.3) * 1e9))
         #expect(done.count == 1 && s.executor.postedCount == 0)
+    }
+
+    @MainActor @Test func clickStillRunsWhenNoFrameStepDrawsTheLanding() async throws {
+        let (s, overlay) = session()
+        overlay.model.advance(pointer: .zero)
+        var done = 0
+        s.events.commandDone = { _, _ in done += 1 }
+        s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "dry-run")]
+        s.pump()
+        await waitUntil(2) { done > 0 }
+        #expect(done == 1)
     }
 
     /// `computer.safety.started` with a target flies the Drop there while the

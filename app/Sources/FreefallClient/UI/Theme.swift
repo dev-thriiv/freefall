@@ -102,7 +102,11 @@ public enum Theme {
         public static let tipToCenter = CGSize(width: 13, height: 13)
         public static let restOffset = CGSize(width: 24, height: 20)
         public static let breathPeriod: Double = 3.6
-        public static func flightDuration(_ d: CGFloat) -> Double { min(max(Double(d) / 900, 0.55), 1.2) / speed.factor }
+        /// Quick, like a hand on a mouse: the act waits for the landing.
+        public static func flightDuration(_ d: CGFloat) -> Double { min(max(Double(d) / 2400, 0.18), 0.42) / speed.factor }
+        /// The longest a flight can take, so a click never waits forever on a
+        /// landing the overlay did not draw.
+        public static var longestFlight: Double { 0.42 / speed.factor }
 
         /// How fast the companion glides to a target (Settings > Drawings).
         public enum Speed: String, CaseIterable, Sendable {
