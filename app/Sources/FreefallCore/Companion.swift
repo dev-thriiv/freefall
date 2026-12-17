@@ -11,6 +11,16 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
     /// Opens the command box from any app (default ⇧⌘Space; nil = none). It
     /// is how the box opens when the menu-bar icon hides behind the notch.
     public var open: Shortcut? = Shortcut.defaultOpen
+    /// Hold the Fn (globe) key to talk, alongside `talk`. Optional so settings
+    /// saved before it still decode; nil = on.
+    public var holdFn: Bool?
+    public var talksWithFn: Bool {
+        get { holdFn ?? true }
+        set { holdFn = newValue }
+    }
+    /// The talk key as shown ("Fn", "⌃Space") and as spoken ("Fn", "Control and Space").
+    public var talkDisplay: String { talksWithFn ? "Fn" : talk.display }
+    public var talkWords: String { talksWithFn ? "Fn" : talk.words }
     /// Core Audio device UID of the chosen microphone; nil = system default.
     public var microphoneUID: String?
     /// Remember recent tasks and stated preferences (~/.freefall/memory.json).

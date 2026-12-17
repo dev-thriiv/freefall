@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var hotkey: Hotkey?
     var stopHotkey: Hotkey?
     var openHotkey: Hotkey?
+    var fnWatcher: FnKeyWatcher?
     /// The command box as a floating window, when the menu-bar icon cannot hold the popover.
     var commandPanel: NSPanel?
     private var indicatorObserver: AnyCancellable?
@@ -288,10 +289,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         var taken: [String] = []
         let talk = state.companion.talk
         refreshIndicator()  // the tooltip names the chosen talk shortcut
-        let h = Hotkey(id: 1, keyCode: UInt32(talk.keyCode), modifiers: talk.carbonModifiers,
-                       down: { [weak self] in self?.state.startListening() },
-                       up: { [weak self] in self?.state.stopListening() })
-        if h.registered { hotkey = h } else { taken.append(talk.display) }
+        fnWatcher = nil
+        if state.companion.talksWithFn {
+            // Fn replaces the talk shortcut.
+            fnWatcher = FnKeyWatcher(down: { [weak self] in self?.state.startListening() },
+                                     up: { [weak self] in self?.state.stopListening() })
+        } else {
+            let h = Hotkey(id: 1, keyCode: UInt32(talk.keyCode), modifiers: talk.carbonModifiers,
+                           down: { [weak self] in self?.state.startListening() },
+                           up: { [weak self] in self?.state.stopListening() })
+            if h.registered { hotkey = h } else { taken.append(talk.display) }
+        }
         if let stop = state.companion.stop {
             let s = Hotkey(id: 2, keyCode: UInt32(stop.keyCode), modifiers: stop.carbonModifiers,
                            down: { [weak self] in self?.state.stop() }, up: {})
@@ -313,7 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         }
         state.openShortcutNote = openProblem
-        let held = systemHolds(talk)
+        let held = !state.companion.talksWithFn && systemHolds(talk)
         state.shortcutNote = !taken.isEmpty
             ? "\(taken.joined(separator: " and ")) is already used by another app. Pick another shortcut."
             : (held ? SystemShortcuts.note(talk) : nil)
@@ -338,13 +346,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             item.length = NSStatusItem.variableLength
             b.imagePosition = .imageLeading
             b.title = " " + state.menuBarTitle
-            b.toolTip = "\(state.sendingText). Hold \(state.companion.talk.display) to talk."
+            b.toolTip = "\(state.sendingText). Hold \(state.companion.talkDisplay) to talk."
             b.setAccessibilityLabel("Freefall\(word). \(state.sendingText)")
         } else {
             item.length = NSStatusItem.squareLength
             b.title = ""
             b.imagePosition = .imageOnly
-            b.toolTip = "Freefall: hold \(state.companion.talk.display) to talk. Not sending anything."
+            b.toolTip = "Freefall: hold \(state.companion.talkDisplay) to talk. Not sending anything."
             b.setAccessibilityLabel("Freefall\(word)")
         }
     }
@@ -526,6 +534,60 @@ final class Hotkey {
     deinit {
         if let ref { UnregisterEventHotKey(ref) }
         if let handler { RemoveEventHandler(handler) }
+    }
+}
+
+/// Push to talk on the Fn (globe) key, which a Carbon hotkey cannot catch.
+/// Watches key events in every app (needs Accessibility) and in Freefall's
+/// own windows; FnHold decides when talk starts and stops.
+final class FnKeyWatcher {
+    private var monitors: [Any] = []
+    private var hold = FnHold()
+    private var timer: DispatchWorkItem?
+    private let down: () -> Void
+    private let up: () -> Void
+
+    init(down: @escaping () -> Void, up: @escaping () -> Void) {
+        self.down = down
+        self.up = up
+        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown]
+        if let g = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] e in self?.handle(e) }) {
+            monitors.append(g)
+        }
+        if let l = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] e in self?.handle(e); return e }) {
+            monitors.append(l)
+        }
+    }
+
+    deinit {
+        monitors.forEach(NSEvent.removeMonitor)
+        timer?.cancel()
+        if hold.talking { up() }
+    }
+
+    private func handle(_ e: NSEvent) {
+        let action: FnHold.Action
+        if e.type == .flagsChanged && e.keyCode == 63 {
+            action = hold.fn(pressed: e.modifierFlags.contains(.function))
+        } else {
+            action = hold.otherKey()
+        }
+        switch action {
+        case .arm:
+            let t = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                if self.hold.timerFired() == .start { self.down() }
+            }
+            timer = t
+            DispatchQueue.main.asyncAfter(deadline: .now() + FnHold.delay, execute: t)
+        case .disarm:
+            timer?.cancel()
+        case .stop:
+            timer?.cancel()
+            up()
+        case .start, .none:
+            break
+        }
     }
 }
 

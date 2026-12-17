@@ -319,10 +319,13 @@ struct SettingsView: View {
     var shortcuts: some View {
         Form {
             Section(header: FormHeader("Keys")) {
-                LabeledContent("Push to talk (hold)") {
-                    ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open],
-                                     clearable: false) { s in
-                        if let s { state.companion.talk = s }
+                Toggle("Hold Fn to talk", isOn: $state.companion.talksWithFn)
+                if !state.companion.talksWithFn {
+                    LabeledContent("Push to talk (hold)") {
+                        ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open],
+                                         clearable: false) { s in
+                            if let s { state.companion.talk = s }
+                        }
                     }
                 }
                 LabeledContent("Open the command box") {
@@ -343,7 +346,7 @@ struct SettingsView: View {
                 if let note = state.shortcutNote { Text(note).font(T.callout).foregroundStyle(P.cutaway) }
                 Text("Esc twice always stops everything and cannot be changed. Shortcuts macOS already uses (Spotlight, screenshots, app switching and others) are refused.")
                     .font(T.callout).foregroundStyle(P.ink2)
-                if state.companion.talk != .defaultTalk {
+                if !state.companion.talksWithFn && state.companion.talk != .defaultTalk {
                     Button("Restore ⌃Space") { state.companion.talk = .defaultTalk }.buttonStyle(LinkButton())
                 }
             }
